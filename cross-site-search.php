@@ -30,7 +30,7 @@ require_once CSS_CROSS_SITE_SEARCH_PATH . 'plugin-update-checker/plugin-update-c
 use YahnisElsts\PluginUpdateChecker\v5\PucFactory;
 
 $css_myUpdateChecker = PucFactory::buildUpdateChecker(
-	'https://github.com/your-username/cross-site-search', // TODO: Update with your real GitHub repo URL
+	'https://github.com/Idris8004/cross-search-site-wordpress-plugin',
 	__FILE__,
 	'cross-site-search'
 );
