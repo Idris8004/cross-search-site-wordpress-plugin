@@ -1,0 +1,116 @@
+Search Bar Endpoint — Instructions and Examples
+
+Purpose:
+- Document the available search endpoints for the Cross Site Search plugin.
+- Provide usage examples (REST, AJAX) and testing instructions for frontend integration.
+
+Endpoints
+---------
+1) REST endpoint (preferred)
+- URL: /wp-json/cross-site-search/v1/search
+- Method: GET
+- Parameter: q (string) — the search query
+- Response: JSON object with `items` array. Each item is normalized to include:
+  - title: string
+  - slug: string
+  - type: string (post type or "external")
+  - excerpt: string
+  - url: string
+  - source: host of origin
+- Success example (HTTP 200):
+  { "items": [ { "title": "Example", "slug":"example", "type":"post", "excerpt":"...", "url":"https://...", "source":"example.com" } ] }
+- Missing `q`: HTTP 400 with a message.
+- Permissions: by default the plugin uses `current_user_can('read')`. To make public, change the `permission_callback` in `register_rest_route()` to `__return_true`.
+
+Notes:
+- REST handler searches local posts (WP_Query) and configured remote endpoints (plugin settings), normalizes results and de-duplicates by URL.
+- If remote endpoints error, they are skipped (so a bad remote endpoint won't break the overall response).
+
+2) AJAX endpoint (fallback)
+- URL: admin-ajax.php (use localized `cssCrossSiteSearch.ajaxUrl`)
+- Method: POST
+- POST data:
+  - action: css_cross_site_search
+  - nonce: <cssCrossSiteSearch.nonce> (nonce localized by plugin)
+  - term: <search term>
+- Response: WordPress-style JSON: either success with `data.items` or `wp_send_json_error(...)`.
+
+Front-end integration (auto-wired)
+- The plugin localizes `cssCrossSiteSearch` to the front-end script. Use these values:
+  - `cssCrossSiteSearch.restUrl` — REST endpoint URL (e.g. https://example.com/wp-json/cross-site-search/v1/search)
+  - `cssCrossSiteSearch.useRest` — boolean; JS will prefer REST when true
+  - `cssCrossSiteSearch.ajaxUrl` — admin-ajax URL (fallback)
+  - `cssCrossSiteSearch.nonce` — nonce for admin-ajax POST
+- The provided `assets/js/cross-site-search.js` already prefers the REST endpoint (GET ?q=) and falls back to admin-ajax if REST is not available. No further changes required for typical use.
+
+Examples
+--------
+1) Browser fetch (REST)
+```javascript
+fetch('/wp-json/cross-site-search/v1/search?q=' + encodeURIComponent('keyword'), {
+  method: 'GET',
+  credentials: 'same-origin',
+  headers: { 'Accept': 'application/json' }
+})
+.then(r => r.json())
+.then(json => console.log(json.items, json.message))
+.catch(err => console.error('Search error', err));
+```
+
+2) jQuery POST (admin-ajax fallback)
+```javascript
+$.post(cssCrossSiteSearch.ajaxUrl, {
+  action: 'css_cross_site_search',
+  nonce: cssCrossSiteSearch.nonce,
+  term: 'keyword'
+}, function(response){
+  if (response.success) {
+    console.log(response.data.items);
+  } else {
+    console.error('Ajax search error', response);
+  }
+});
+```
+
+3) curl (REST, public endpoint)
+```
+curl "https://example.com/wp-json/cross-site-search/v1/search?q=keyword"
+```
+
+4) PowerShell (REST)
+```
+Invoke-RestMethod -Uri "https://example.com/wp-json/cross-site-search/v1/search?q=keyword" -Method GET
+```
+
+Permissions and CORS
+--------------------
+- If you want the REST endpoint accessible to anonymous users, change permission callback in `register_rest_route()` to `__return_true` (but consider abuse and rate-limiting).
+- If calling the endpoint cross-origin (from another domain), ensure the WordPress site allows CORS; add appropriate `Access-Control-Allow-Origin` headers on the server providing the results.
+
+Error handling
+--------------
+- Missing `q` => HTTP 400 with message.
+- No results => HTTP 200 with `items: []` and a `message` string.
+- Remote endpoint failures are ignored; to debug, check server error logs and browser console for REST errors.
+
+Testing steps
+-------------
+1) Activate the plugin.
+2) Optional: configure remote endpoints in Settings → Cross Site Search (one endpoint per line). These endpoints should accept `search` query param and return JSON.
+3) From browser (authenticated if permission requires):
+   - Open console and run the fetch example above. Confirm `items` are returned.
+4) From the front-end search widget:
+   - Type 2-3 characters and submit. Results should appear without page reload.
+   - Check browser console for fetch/jQuery logs and errors.
+5) Test edge cases:
+   - Submit empty query => should show message requiring search term.
+   - Temporarily set `permission_callback` to `__return_true` to test anonymous access.
+
+Recommendations
+---------------
+- For public usage, set `permission_callback` to `__return_true` and add rate-limiting or caching (transients) in the REST handler to reduce load and abuse.
+- Consider adding a `total` and `meta` object to the response if you need counts or paging.
+
+Contact/Notes
+-------------
+- File created by developer instructions. If you want this content added to `README.txt` instead, tell me and I will merge it there.

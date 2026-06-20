@@ -1,0 +1,389 @@
+/**
+ * Cross Site Search — Frontend JavaScript (Client-Side Only)
+ *
+ * All search happens in the browser using the JSON index PHP passed via
+ * wp_localize_script. Zero AJAX / REST / network requests are made by
+ * this plugin, so WAF/Cloudflare rate-limiting cannot interfere.
+ *
+ * How it works:
+ *  1. On page load, cssCrossSiteSearch.searchIndex holds all local post
+ *     data (title, url, excerpt) as a plain JS array.
+ *  2. When the user types, _clientSearch() scores and ranks items by
+ *     how well the term matches the title and excerpt.
+ *  3. Remote sites configured as endpoints are shown as "Search on domain →"
+ *     links (cssCrossSiteSearch.remoteLinks) — no fetch needed.
+ *  4. If Google PSE is enabled, a "More results on Google →" button appears
+ *     at the bottom, linking to cse.google.com with the query pre-filled.
+ *
+ * @package Cross_Site_Search
+ */
+
+(function ($) {
+	'use strict';
+
+	// ------------------------------------------------------------------
+	// CrossSiteSearch — main module
+	// ------------------------------------------------------------------
+
+	var CrossSiteSearch = {
+
+		/** Cached reference to cssCrossSiteSearch config object */
+		cfg: {},
+
+		/**
+		 * Initialise event listeners.
+		 */
+		init: function () {
+			this.cfg = (typeof cssCrossSiteSearch !== 'undefined') ? cssCrossSiteSearch : {};
+
+			$(document).on('submit', '.css-search-form',  CrossSiteSearch.handleSubmit);
+			$(document).on('input',  '.css-search-input', CrossSiteSearch.debounceSearch);
+
+			// Close dropdown when clicking outside the widget.
+			$(document).on('click', function (e) {
+				if ( ! $(e.target).closest('.css-cross-site-search-widget').length ) {
+					$('.css-search-results').removeClass('is-visible');
+				}
+			});
+		},
+
+		// ------------------------------------------------------------------
+		// Event handlers
+		// ------------------------------------------------------------------
+
+		/**
+		 * Handle form submit — prevent default, run instant search.
+		 *
+		 * @param {Event} e
+		 */
+		handleSubmit: function (e) {
+			e.preventDefault();
+
+			var $form    = $(this);
+			var $input   = $form.find('.css-search-input');
+			var $results = $form.siblings('.css-search-results');
+			var behavior = $form.data('behavior') || 'ajax';
+			var term     = $.trim( $input.val() );
+
+			if ( term.length < 2 ) {
+				CrossSiteSearch.showMessage( $results, 'Please enter at least 2 characters.' );
+				return;
+			}
+
+			if ( behavior !== 'ajax' ) {
+				CrossSiteSearch.redirect({
+					behavior   : behavior,
+					customUrl  : $form.attr('data-custom-url'),
+					queryParam : $form.attr('data-query-param'),
+					term       : term,
+				});
+				return;
+			}
+
+			// Open Google PSE search results in a new tab if enabled
+			var cfg = CrossSiteSearch.cfg;
+			if ( cfg.googlePseEnabled && cfg.googleSearchBase ) {
+				var googleUrl = cfg.googleSearchBase + encodeURIComponent( term );
+				window.open( googleUrl, '_blank' );
+			}
+
+			CrossSiteSearch.search( term, $results );
+		},
+
+		/**
+		 * Debounced live search while the user types.
+		 *
+		 * @param {Event} e
+		 */
+		debounceSearch: function (e) {
+			var $input   = $(this);
+			var $form    = $input.closest('.css-search-form');
+			var $results = $form.siblings('.css-search-results');
+			var behavior = $form.data('behavior') || 'ajax';
+			var term     = $.trim( $input.val() );
+
+			clearTimeout( $input.data('css-timeout') );
+
+			if ( term.length < 2 || behavior !== 'ajax' ) {
+				CrossSiteSearch.toggleResults( $results, false );
+				return;
+			}
+
+			// Client-side search is instant, but we still debounce slightly
+			// (300 ms) to avoid layout thrash while the user is still typing.
+			var t = setTimeout( function () {
+				CrossSiteSearch.search( term, $results );
+			}, 300 );
+
+			$input.data('css-timeout', t);
+		},
+
+		// ------------------------------------------------------------------
+		// Search — 100% client-side, zero network requests
+		// ------------------------------------------------------------------
+
+		/**
+		 * Search the local index, build remote links, and render results.
+		 * This function is synchronous and makes no network requests.
+		 *
+		 * @param {string} term
+		 * @param {jQuery} $results
+		 */
+		search: function ( term, $results ) {
+			var cfg = CrossSiteSearch.cfg;
+
+			// 1. Search the local JSON index.
+			var localItems = CrossSiteSearch._clientSearch(
+				term,
+				cfg.searchIndex || []
+			);
+
+			// 2. Build remote-site search links (no fetch — just links).
+			var remoteItems = CrossSiteSearch._buildRemoteItems(
+				term,
+				cfg.remoteLinks || []
+			);
+
+			// 3. Combine: local results first, then remote links.
+			var allItems = localItems.concat( remoteItems );
+
+			// 4. Render immediately.
+			CrossSiteSearch.render( allItems, $results, term );
+		},
+
+		/**
+		 * Score and filter the search index by term.
+		 * Returns results sorted by relevance score (highest first), max 15.
+		 *
+		 * Scoring:
+		 *   Title starts with term  → 100 pts
+		 *   Title contains term     →  60 pts
+		 *   Excerpt contains term   →  20 pts
+		 *
+		 * @param  {string}   term
+		 * @param  {Object[]} index  cssCrossSiteSearch.searchIndex items.
+		 * @return {Object[]}
+		 */
+		_clientSearch: function ( term, index ) {
+			if ( ! index || ! index.length ) { return []; }
+
+			var q = term.toLowerCase().trim();
+			if ( ! q ) { return []; }
+
+			var scored = [];
+
+			for ( var i = 0; i < index.length; i++ ) {
+				var item  = index[i];
+				var title = ( item.t || '' ).toLowerCase();
+				var excpt = ( item.e || '' ).toLowerCase();
+				var cont  = ( item.c || '' ).toLowerCase();
+				var score = 0;
+
+				if ( title === q )                      { score += 200; }
+				else if ( title.indexOf( q ) === 0 )   { score += 100; }
+				else if ( title.indexOf( q ) !== -1 )  { score +=  60; }
+
+				if ( excpt.indexOf( q ) !== -1 )       { score +=  20; }
+				if ( cont.indexOf( q ) !== -1 )        { score +=  10; }
+
+				if ( score > 0 ) {
+					scored.push({ score: score, item: item });
+				}
+			}
+
+			// Sort highest score first.
+			scored.sort( function (a, b) { return b.score - a.score; });
+
+			// Normalise to the standard item shape used by render().
+			return scored.slice(0, 15).map( function (s) {
+				return {
+					title   : s.item.t || '',
+					url     : s.item.u || '#',
+					excerpt : s.item.e || '',
+					source  : 'local',
+					type    : 'local',
+				};
+			});
+		},
+
+		/**
+		 * Build "Search on domain →" link items for each remote site.
+		 * These are regular link items — clicking them opens the remote
+		 * site's native search results page in a new tab.
+		 *
+		 * @param  {string}   term
+		 * @param  {Object[]} remoteLinks  cssCrossSiteSearch.remoteLinks items.
+		 * @return {Object[]}
+		 */
+		_buildRemoteItems: function ( term, remoteLinks ) {
+			if ( ! remoteLinks || ! remoteLinks.length ) { return []; }
+
+			return remoteLinks.map( function (link) {
+				return {
+					title    : 'Search "' + term + '" on ' + link.d,
+					url      : link.u + encodeURIComponent( term ),
+					excerpt  : 'View search results on ' + link.d,
+					source   : link.d,
+					type     : 'remote-link',
+					isLink   : true,
+				};
+			});
+		},
+
+		// ------------------------------------------------------------------
+		// Rendering
+		// ------------------------------------------------------------------
+
+		/**
+		 * Render result items into the dropdown.
+		 *
+		 * @param {Array}  items
+		 * @param {jQuery} $results
+		 * @param {string} term   Original search term (for Google link).
+		 */
+		render: function ( items, $results, term ) {
+			CrossSiteSearch.toggleResults( $results, true );
+
+			var cfg = CrossSiteSearch.cfg;
+			var html = '';
+
+			if ( ! items || items.length === 0 ) {
+				html = '<div class="css-search-no-results"><p>' +
+					esc( cfg.noResults || 'No results found.' ) +
+					'</p></div>';
+
+			} else {
+				html = '<ul class="css-search-results-list">';
+
+				$.each( items, function ( i, item ) {
+					var title   = item.title   || 'Untitled';
+					var url     = item.url     || '#';
+					var excerpt = item.excerpt || '';
+					var source  = item.source  || '';
+
+					var badgeLabel = '';
+					var badgeClass = 'css-badge';
+
+					if ( source === 'local' ) {
+						badgeLabel = 'Local';
+						badgeClass += ' css-badge--local';
+					} else if ( item.isLink ) {
+						badgeLabel = '↗';
+						badgeClass += ' css-badge--external';
+					} else if ( source ) {
+						badgeLabel = source;
+						badgeClass += ' css-badge--external';
+					}
+
+					html += '<li class="css-result-item">';
+					html += '<a href="' + esc(url) + '" target="_blank" rel="noopener noreferrer">';
+					html += '<span class="css-result-title">' + esc(title) + '</span>';
+					if ( badgeLabel ) {
+						html += '<span class="' + esc(badgeClass) + '">' + esc(badgeLabel) + '</span>';
+					}
+					if ( excerpt ) {
+						html += '<span class="css-result-excerpt">' + esc(excerpt) + '</span>';
+					}
+					html += '</a>';
+					html += '</li>';
+				});
+
+				html += '</ul>';
+			}
+
+			// Append a "More results on Google" link if PSE is configured.
+			if ( cfg.googlePseEnabled && cfg.googleSearchBase && term ) {
+				var googleUrl = cfg.googleSearchBase + encodeURIComponent( term );
+				html += '<div class="css-google-link">'
+					+ '<a href="' + esc(googleUrl) + '" target="_blank" rel="noopener noreferrer">'
+					+ '🔍 More results on Google'
+					+ '</a>'
+					+ '</div>';
+			}
+
+			$results.html( html );
+		},
+
+		// ------------------------------------------------------------------
+		// State helpers
+		// ------------------------------------------------------------------
+
+		showMessage: function ( $results, message ) {
+			CrossSiteSearch.toggleResults( $results, true );
+			$results.html(
+				'<div class="css-search-no-results"><p>' + esc( message ) + '</p></div>'
+			);
+		},
+
+		toggleResults: function ( $results, show ) {
+			if ( ! $results || ! $results.length ) { return; }
+			if ( show ) {
+				$results.addClass('is-visible');
+			} else {
+				$results.removeClass('is-visible').empty();
+			}
+		},
+
+		// ------------------------------------------------------------------
+		// Redirect mode
+		// ------------------------------------------------------------------
+
+		/**
+		 * Redirect to WordPress search or a custom URL.
+		 *
+		 * @param {Object} config
+		 */
+		redirect: function ( config ) {
+			var term = config.term || '';
+			if ( ! term.length ) { return; }
+
+			var target = '';
+
+			if ( config.behavior === 'wordpress' ) {
+				var base = ( CrossSiteSearch.cfg.siteSearchUrl )
+					? CrossSiteSearch.cfg.siteSearchUrl
+					: window.location.origin + '/';
+				var sep = base.indexOf('?') === -1 ? '?' : '&';
+				target  = base + sep + 's=' + encodeURIComponent( term );
+
+			} else if ( config.behavior === 'custom' ) {
+				var customUrl = config.customUrl || '';
+				if ( ! customUrl.length ) {
+					console.warn('[Cross Site Search] Custom results URL not configured.');
+					return;
+				}
+				var param = config.queryParam || 'q';
+				var sep2  = customUrl.indexOf('?') === -1 ? '?' : '&';
+				target    = customUrl + sep2 + encodeURIComponent( param ) + '=' + encodeURIComponent( term );
+			}
+
+			if ( target ) { window.location.href = target; }
+		},
+	};
+
+	// ------------------------------------------------------------------
+	// Utility
+	// ------------------------------------------------------------------
+
+	/**
+	 * Escape HTML entities to prevent XSS.
+	 *
+	 * @param  {string} text
+	 * @return {string}
+	 */
+	function esc( text ) {
+		if ( typeof text !== 'string' ) { text = String( text ); }
+		return text.replace(/[&<>"']/g, function (c) {
+			return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' }[c];
+		});
+	}
+
+	// ------------------------------------------------------------------
+	// Boot
+	// ------------------------------------------------------------------
+
+	$(document).ready( function () {
+		CrossSiteSearch.init();
+	});
+
+})(jQuery);
