@@ -200,9 +200,6 @@
 				var finalUrl = s.item.u || '#';
 				
 				if ( q && s.item.u ) {
-					// Add text fragment for highlighting in browser
-					finalUrl += '#:~:text=' + encodeURIComponent(term.trim());
-					
 					var cLower = (s.item.c || '').toLowerCase();
 					var eLower = finalExcerpt.toLowerCase();
 					
@@ -216,6 +213,15 @@
 					}
 					
 					if ( matchIndex !== -1 ) {
+						// Extract exact text match for browser scroll-to-text to work perfectly with correct case
+						var exactMatch = sourceStr.substring(matchIndex, matchIndex + q.length);
+						
+						if (finalUrl.indexOf('#') !== -1) {
+							finalUrl += ':~:text=' + encodeURIComponent(exactMatch);
+						} else {
+							finalUrl += '#:~:text=' + encodeURIComponent(exactMatch);
+						}
+
 						var start = Math.max(0, matchIndex - 60);
 						var end = Math.min(sourceStr.length, matchIndex + q.length + 60);
 						var snippet = sourceStr.substring(start, end);
