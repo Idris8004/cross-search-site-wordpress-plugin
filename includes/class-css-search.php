@@ -65,13 +65,18 @@ function css_build_search_index( $limit = 300 ) {
 	$index = array();
 	foreach ( $posts as $post ) {
 		$title   = html_entity_decode( get_the_title( $post->ID ), ENT_QUOTES, 'UTF-8' );
+		
 		$excerpt = wp_strip_all_tags( get_the_excerpt( $post->ID ) );
+		$excerpt = html_entity_decode( $excerpt, ENT_QUOTES, 'UTF-8' );
+		$excerpt = str_replace( '[&hellip;]', '', $excerpt );
+		$excerpt = str_replace( '[…]', '', $excerpt ); // In case it gets decoded
 		// Trim excerpt to ~25 words to keep JSON payload small.
 		$excerpt = implode( ' ', array_slice( explode( ' ', $excerpt ), 0, 25 ) );
 
 		// Extract content for full-text search, stripped of tags and shortcodes
 		$content = strip_shortcodes( $post->post_content );
 		$content = wp_strip_all_tags( $content );
+		$content = html_entity_decode( $content, ENT_QUOTES, 'UTF-8' );
 		// Minify spaces and limit to a reasonable amount (e.g. 1000 words) so JSON doesn't get too large
 		$content = preg_replace( '/\s+/', ' ', $content );
 		$content = implode( ' ', array_slice( explode( ' ', $content ), 0, 1000 ) );

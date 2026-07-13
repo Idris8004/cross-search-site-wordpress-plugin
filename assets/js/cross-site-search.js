@@ -196,12 +196,51 @@
 
 			// Normalise to the standard item shape used by render().
 			return scored.slice(0, 15).map( function (s) {
+				var finalExcerpt = s.item.e || '';
+				var finalUrl = s.item.u || '#';
+				
+				if ( q && s.item.u ) {
+					// Add text fragment for highlighting in browser
+					finalUrl += '#:~:text=' + encodeURIComponent(term.trim());
+					
+					var cLower = (s.item.c || '').toLowerCase();
+					var eLower = finalExcerpt.toLowerCase();
+					
+					var matchIndex = eLower.indexOf(q);
+					var sourceStr = finalExcerpt;
+					
+					// If not in excerpt but in content, use content for the snippet
+					if ( matchIndex === -1 && cLower.indexOf(q) !== -1 ) {
+						matchIndex = cLower.indexOf(q);
+						sourceStr = s.item.c || '';
+					}
+					
+					if ( matchIndex !== -1 ) {
+						var start = Math.max(0, matchIndex - 60);
+						var end = Math.min(sourceStr.length, matchIndex + q.length + 60);
+						var snippet = sourceStr.substring(start, end);
+						
+						if ( start > 0 ) snippet = '...' + snippet;
+						if ( end < sourceStr.length ) snippet = snippet + '...';
+						
+						// Escape before adding HTML tags
+						snippet = esc(snippet);
+						var regex = new RegExp('(' + q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + ')', 'gi');
+						finalExcerpt = snippet.replace(regex, '<mark class="css-highlight">$1</mark>');
+					} else {
+						finalExcerpt = esc(finalExcerpt);
+					}
+				} else {
+					finalExcerpt = esc(finalExcerpt);
+				}
+
 				return {
 					title   : s.item.t || '',
-					url     : s.item.u || '#',
-					excerpt : s.item.e || '',
+					url     : finalUrl,
+					excerpt : finalExcerpt,
 					source  : 'local',
 					type    : 'local',
+					isPreEscaped: true
 				};
 			});
 		},
@@ -282,7 +321,7 @@
 						html += '<span class="' + esc(badgeClass) + '">' + esc(badgeLabel) + '</span>';
 					}
 					if ( excerpt ) {
-						html += '<span class="css-result-excerpt">' + esc(excerpt) + '</span>';
+						html += '<span class="css-result-excerpt">' + (item.isPreEscaped ? excerpt : esc(excerpt)) + '</span>';
 					}
 					html += '</a>';
 					html += '</li>';
