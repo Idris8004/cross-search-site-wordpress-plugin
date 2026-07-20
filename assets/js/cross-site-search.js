@@ -70,16 +70,6 @@
 				return;
 			}
 
-			if ( behavior !== 'ajax' ) {
-				CrossSiteSearch.redirect({
-					behavior   : behavior,
-					customUrl  : $form.attr('data-custom-url'),
-					queryParam : $form.attr('data-query-param'),
-					term       : term,
-				});
-				return;
-			}
-
 			// Open Google PSE search results in a new tab if enabled
 			var cfg = CrossSiteSearch.cfg;
 			if ( cfg.googlePseEnabled && cfg.googleSearchBase ) {
@@ -87,7 +77,15 @@
 				window.open( googleUrl, '_blank' );
 			}
 
-			CrossSiteSearch.search( term, $results );
+			// On Enter / form submit, we always navigate to a full search results page.
+			// If behavior was 'ajax', we default to 'wordpress' full page search on submit.
+			var redirectBehavior = (behavior === 'ajax') ? 'wordpress' : behavior;
+			CrossSiteSearch.redirect({
+				behavior   : redirectBehavior,
+				customUrl  : $form.attr('data-custom-url'),
+				queryParam : $form.attr('data-query-param'),
+				term       : term,
+			});
 		},
 
 		/**
