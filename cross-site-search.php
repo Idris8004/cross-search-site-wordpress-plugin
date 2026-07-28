@@ -3,7 +3,7 @@
  * Plugin Name:       Cross Site Search
  * Plugin URI:        https://example.com/cross-site-search
  * Description:       Allows cross-site searching across multiple WordPress sites via API with Elementor integration.
- * Version:           1.0.0
+ * Version:           1.0.1
  * Author:            Muhammad Idrees
  * Author URI:        https://example.com
  * License:           MIT
@@ -16,7 +16,7 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-define( 'CSS_CROSS_SITE_SEARCH_VERSION', '1.0.0' );
+define( 'CSS_CROSS_SITE_SEARCH_VERSION', '1.0.1' );
 define( 'CSS_CROSS_SITE_SEARCH_FILE', __FILE__ );
 define( 'CSS_CROSS_SITE_SEARCH_PATH', plugin_dir_path( __FILE__ ) );
 define( 'CSS_CROSS_SITE_SEARCH_URL', plugin_dir_url( __FILE__ ) );
