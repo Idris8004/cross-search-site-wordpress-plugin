@@ -70,13 +70,6 @@
 				return;
 			}
 
-			// Open Google PSE search results in a new tab if enabled
-			var cfg = CrossSiteSearch.cfg;
-			if ( cfg.googlePseEnabled && cfg.googleSearchBase ) {
-				var googleUrl = cfg.googleSearchBase + encodeURIComponent( term );
-				window.open( googleUrl, '_blank' );
-			}
-
 			// On Enter / form submit, we always navigate to a full search results page.
 			// If behavior was 'ajax', we default to 'wordpress' full page search on submit.
 			var redirectBehavior = (behavior === 'ajax') ? 'wordpress' : behavior;
@@ -427,6 +420,37 @@
 
 	$(document).ready( function () {
 		CrossSiteSearch.init();
+
+		// Inject a Google PSE banner if we are on the native WordPress search results page
+		var urlParams = new URLSearchParams(window.location.search);
+		if ( urlParams.has('s') ) {
+			var term = urlParams.get('s');
+			var cfg  = CrossSiteSearch.cfg;
+
+			if ( cfg && cfg.googlePseEnabled && cfg.googleSearchBase && term ) {
+				var googleUrl = cfg.googleSearchBase + encodeURIComponent( term );
+				
+				var $banner = $('<div class="css-google-search-banner" style="margin: 30px 0; padding: 20px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; text-align: center; font-family: sans-serif;">' +
+					'<span style="font-size: 16px; color: #334155; display: block; margin-bottom: 12px;">Didn\'t find what you were looking for?</span>' +
+					'<a href="' + esc(googleUrl) + '" target="_blank" rel="noopener noreferrer" style="display: inline-block; padding: 10px 24px; background: #2563eb; color: #fff; font-weight: 600; text-decoration: none; border-radius: 6px; font-size: 15px; transition: background 0.2s;">' +
+					'Search in our partner site ↗' +
+					'</a></div>');
+				
+				// Try to prepend to common main content areas of standard WordPress themes
+				if ( $('.site-main').length ) {
+					$('.site-main').prepend($banner);
+				} else if ( $('#main').length ) {
+					$('#main').prepend($banner);
+				} else if ( $('#primary').length ) {
+					$('#primary').prepend($banner);
+				} else if ( $('#content').length ) {
+					$('#content').prepend($banner);
+				} else {
+					// Fallback to inserting after the first search widget we find
+					$('.css-cross-site-search-widget').first().after($banner);
+				}
+			}
+		}
 	});
 
 })(jQuery);
